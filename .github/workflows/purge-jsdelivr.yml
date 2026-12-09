@@ -1,0 +1,17 @@
+name: Purge cache jsDelivr
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Purge laporan-mt.js di jsDelivr
+        run: |
+          sleep 20
+          for u in \
+            "https://purge.jsdelivr.net/gh/alvin-puang/laporan-grup-wa@main/laporan-mt.js" \
+            "https://purge.jsdelivr.net/gh/alvin-puang/laporan-grup-WA@main/laporan-mt.js"; do
+            curl -fsS "$u" && echo
+          done
