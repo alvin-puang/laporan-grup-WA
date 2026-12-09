@@ -1,0 +1,1 @@
+javascript:(function(){var s=document.createElement('script');s.src='https://alvin-puang.github.io/laporan-grup-wa/laporan-mt.js?v='+Date.now();s.onerror=function(){alert('Laporan MT gagal dimuat dari GitHub. Pakai bookmark versi lengkap (bookmarklet.txt).')};(document.head||document.documentElement).appendChild(s)})();void 0
