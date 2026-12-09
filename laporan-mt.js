@@ -5,7 +5,7 @@ if (!/(^|\.)(elnusagps|petrofingps)\.com$/i.test(location.hostname)) {
   alert('Laporan MT hanya berjalan di elnusagps.com / petrofingps.com.');
   return;
 }
-const VERSION = 'v1.9';
+const VERSION = 'v1.10';
 const plateKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); /* B 9084 SFW = B9084SFW = B-9084-SFW */
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const isVisible = (el) => {
@@ -171,17 +171,19 @@ function parseCSV(txt) {
 }
 /* tanggal+jam gateout -> angka untuk dibandingkan (dd/mm/yyyy, yyyy-mm-dd, "7 Des 2026", serial) */
 const BULAN = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MEI: 5, MAY: 5, JUN: 6, JUL: 7, AGU: 8, AGT: 8, AUG: 8, SEP: 9, OKT: 10, OCT: 10, NOV: 11, DES: 12, DEC: 12 };
-function toStamp(dateStr, timeStr) {
+function toStamp(dateStr, timeStr, fmt) {
   const d = clean(dateStr), t = clean(timeStr);
   let y, mo, da, m;
   if ((m = /(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(d))) { y = +m[1]; mo = +m[2]; da = +m[3]; }
   else if ((m = /(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/.exec(d))) {
     y = +m[3]; if (y < 100) y += 2000;
     const a = +m[1], b = +m[2], now = Date.now();
+    if (fmt === 'dmy' && b <= 12) { da = a; mo = b; } else if (fmt === 'mdy' && a <= 12) { da = b; mo = a; } else {
     /* dd/mm atau mm/dd: pilih yang paling dekat hari ini, tapi tanggal di masa depan (lebih dari 1 hari) tidak mungkin untuk gateout.
        Contoh 12/11/2026 = 12 Nov, bukan 11 Des. */
     const dist = (dd, mm) => { if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return Infinity; const t = new Date(y, mm - 1, dd).getTime(); return t > now + 864e5 ? 1e15 + t - now : now - t; };
     if (dist(a, b) <= dist(b, a)) { da = a; mo = b; } else { da = b; mo = a; }
+    }
   }
   else if ((m = /(\d{1,2})[\s-]+([A-Za-z]{3})[A-Za-z]*[\s-]+(\d{2,4})/.exec(d))) { da = +m[1]; mo = BULAN[m[2].toUpperCase()] || 0; y = +m[3]; }
   else return null;
@@ -210,6 +212,14 @@ function buildAMTMap(rows, region) {
   const iDate = h.findIndex((c) => /TANGGAL|TGL|DATE/.test(c) && /GATE|OUT|KELUAR/.test(c));
   const iDate2 = iDate >= 0 ? iDate : h.findIndex((c) => /TANGGAL|TGL|DATE/.test(c));
   const iTime = h.findIndex((c, i) => i !== iDate2 && /JAM|TIME|WAKTU/.test(c));
+  /* Format tanggal per sheet: kalau ada tanggal dengan angka pertama > 12 berarti dd/mm, angka kedua > 12 berarti mm/dd.
+     Kalau dua-duanya muncul (campur) atau tidak ada petunjuk, tiap baris ditebak: terdekat dengan hari ini, bukan masa depan. */
+  let fmt = null;
+  if (iDate2 >= 0) {
+    let dmy = 0, mdy = 0;
+    rows.slice(hi + 1).forEach((r) => { const m = /^\D*(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/.exec(clean(r[iDate2])); if (!m) return; if (+m[1] > 12 && +m[2] <= 12) dmy++; else if (+m[2] > 12 && +m[1] <= 12) mdy++; });
+    if (dmy && !mdy) fmt = 'dmy'; else if (mdy && !dmy) fmt = 'mdy'; else if (dmy && mdy) fmt = dmy >= mdy * 10 ? 'dmy' : mdy >= dmy * 10 ? 'mdy' : null;
+  }
   const map = {}, best = {}, stat = { rows: rows.length - hi - 1, rtc: 0, old: 0 }, regions = {};
   rows.slice(hi + 1).forEach((r, idx) => {
     const k = plateKey(r[ip]);
@@ -221,7 +231,7 @@ function buildAMTMap(rows, region) {
     const nm = (v) => { v = clean(v); return /^[-–—.\s]*$/.test(v) ? '' : v; }; /* "-" = kosong */
     const a1 = i1 >= 0 ? nm(r[i1]) : '', a2 = i2 >= 0 ? nm(r[i2]) : '';
     if (!a1 && !a2) return;
-    const st = iDate2 >= 0 ? toStamp(r[iDate2], iTime >= 0 ? r[iTime] : '') : null;
+    const st = iDate2 >= 0 ? toStamp(r[iDate2], iTime >= 0 ? r[iTime] : '', fmt) : null;
     stat.rtc++;
     if (st != null && st < MIN_STAMP) { stat.old++; return; } /* hanya data gateout 7 hari terakhir */
     const score = [st == null ? -1 : st, idx]; /* gateout terbaru; kalau sama/kosong, baris paling bawah */
@@ -231,6 +241,7 @@ function buildAMTMap(rows, region) {
   map.__cols = { nopol: h[ip], amt1: h[i1], amt2: h[i2], user: h[iu], tanggal: h[iDate2], jam: h[iTime] };
   map.__idx = { hi, ip, i1, i2, iu, iDate2, iTime };
   map.__stat = stat;
+  map.__fmt = fmt || 'tebak';
   map.__regions = Object.keys(regions).sort();
   map.__region = region;
   return map;
@@ -610,7 +621,7 @@ async function run(auto) {
     const am = q('[data-am]');
     am.textContent = 'Memuat nama AMT dari spreadsheet…';
     const n = (rec) => Object.keys(rec.map).filter((k) => !k.startsWith('__')).length;
-    const st = (rec) => { const x = rec.map.__stat || {}; return `${x.rows || 0} baris dibaca, ${n(rec)} nopol dalam 7 hari`; };
+    const st = (rec) => { const x = rec.map.__stat || {}; const f = { dmy: ', tanggal dd/mm', mdy: ', tanggal mm/dd' }[rec.map.__fmt] || ''; return `${x.rows || 0} baris dibaca, ${n(rec)} nopol dalam 7 hari${f}`; };
     refreshAMT(amtUrl).then((rec) => {
       amtRec = rec;
       if (applyAMT(rec)) { amtHit = true; render(); showAMTSource(am, d.amtFrom, false); }
