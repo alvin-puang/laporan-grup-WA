@@ -5,7 +5,7 @@ if (!/(^|\.)(elnusagps|petrofingps)\.com$/i.test(location.hostname)) {
   alert('Laporan MT hanya berjalan di elnusagps.com / petrofingps.com.');
   return;
 }
-const VERSION = 'v1.8';
+const VERSION = 'v1.9';
 const plateKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); /* B 9084 SFW = B9084SFW = B-9084-SFW */
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const isVisible = (el) => {
@@ -178,8 +178,10 @@ function toStamp(dateStr, timeStr) {
   else if ((m = /(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/.exec(d))) {
     y = +m[3]; if (y < 100) y += 2000;
     const a = +m[1], b = +m[2], now = Date.now();
-    const dist = (dd, mm) => (mm < 1 || mm > 12 || dd < 1 || dd > 31) ? Infinity : Math.abs(new Date(y, mm - 1, dd).getTime() - now);
-    if (dist(a, b) <= dist(b, a)) { da = a; mo = b; } else { da = b; mo = a; } /* dd/mm atau mm/dd, pilih yang paling dekat hari ini */
+    /* dd/mm atau mm/dd: pilih yang paling dekat hari ini, tapi tanggal di masa depan (lebih dari 1 hari) tidak mungkin untuk gateout.
+       Contoh 12/11/2026 = 12 Nov, bukan 11 Des. */
+    const dist = (dd, mm) => { if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return Infinity; const t = new Date(y, mm - 1, dd).getTime(); return t > now + 864e5 ? 1e15 + t - now : now - t; };
+    if (dist(a, b) <= dist(b, a)) { da = a; mo = b; } else { da = b; mo = a; }
   }
   else if ((m = /(\d{1,2})[\s-]+([A-Za-z]{3})[A-Za-z]*[\s-]+(\d{2,4})/.exec(d))) { da = +m[1]; mo = BULAN[m[2].toUpperCase()] || 0; y = +m[3]; }
   else return null;
