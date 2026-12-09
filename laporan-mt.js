@@ -5,7 +5,7 @@ if (!/(^|\.)(elnusagps|petrofingps)\.com$/i.test(location.hostname)) {
   alert('Laporan MT hanya berjalan di elnusagps.com / petrofingps.com.');
   return;
 }
-const VERSION = 'v1.10';
+const VERSION = 'v1.11';
 const plateKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); /* B 9084 SFW = B9084SFW = B-9084-SFW */
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const isVisible = (el) => {
@@ -155,7 +155,7 @@ function detectBucket(plate) {
 
 /* ===== Nama AMT dari Google Spreadsheet ===== */
 const SHEET_URL = '';  /* bisa diisi langsung di sini, atau lewat tombol "Sumber AMT" di kotak laporan */
-const AMT_CACHE = 'laporanMT:amt:v7';
+const AMT_CACHE = 'laporanMT:amt'; /* isinya dicatat dengan VERSION: data dari versi lain otomatis dibuang */
 function parseCSV(txt) {
   const rows = []; let row = [], f = '', q = false;
   for (let i = 0; i < txt.length; i++) {
@@ -178,12 +178,14 @@ function toStamp(dateStr, timeStr, fmt) {
   else if ((m = /(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/.exec(d))) {
     y = +m[3]; if (y < 100) y += 2000;
     const a = +m[1], b = +m[2], now = Date.now();
-    if (fmt === 'dmy' && b <= 12) { da = a; mo = b; } else if (fmt === 'mdy' && a <= 12) { da = b; mo = a; } else {
-    /* dd/mm atau mm/dd: pilih yang paling dekat hari ini, tapi tanggal di masa depan (lebih dari 1 hari) tidak mungkin untuk gateout.
-       Contoh 12/11/2026 = 12 Nov, bukan 11 Des. */
-    const dist = (dd, mm) => { if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return Infinity; const t = new Date(y, mm - 1, dd).getTime(); return t > now + 864e5 ? 1e15 + t - now : now - t; };
-    if (dist(a, b) <= dist(b, a)) { da = a; mo = b; } else { da = b; mo = a; }
-    }
+    /* tanggal di masa depan (lebih dari 1 hari) tidak mungkin untuk gateout. Contoh 12/11/2026 = 12 Nov, bukan 11 Des. */
+    const future = (dd, mm) => new Date(y, mm - 1, dd).getTime() > now + 864e5;
+    const ok = (dd, mm) => mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31;
+    const dist = (dd, mm) => { if (!ok(dd, mm)) return Infinity; const t = new Date(y, mm - 1, dd).getTime(); return future(dd, mm) ? 1e15 + t - now : now - t; };
+    /* format sheet (dd/mm atau mm/dd) dipakai lebih dulu, kecuali hasilnya tidak valid atau di masa depan */
+    if (fmt === 'dmy' && ok(a, b) && !future(a, b)) { da = a; mo = b; }
+    else if (fmt === 'mdy' && ok(b, a) && !future(b, a)) { da = b; mo = a; }
+    else if (dist(a, b) <= dist(b, a)) { da = a; mo = b; } else { da = b; mo = a; }
   }
   else if ((m = /(\d{1,2})[\s-]+([A-Za-z]{3})[A-Za-z]*[\s-]+(\d{2,4})/.exec(d))) { da = +m[1]; mo = BULAN[m[2].toUpperCase()] || 0; y = +m[3]; }
   else return null;
@@ -253,7 +255,7 @@ function sheetCsvUrl(u) {
   const g = /[#&?]gid=(\d+)/.exec(u);
   return `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv${g ? '&gid=' + g[1] : ''}`; /* gviz mengizinkan CORS */
 }
-function loadAMTCache() { try { return JSON.parse(sessionStorage.getItem(AMT_CACHE) || 'null'); } catch (e) { return null; } }
+function loadAMTCache() { try { const r = JSON.parse(sessionStorage.getItem(AMT_CACHE) || 'null'); return r && r.ver === VERSION ? r : null; } catch (e) { return null; } }
 const colLetter = (i) => { let r = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) r = String.fromCharCode(65 + (i - 1) % 26) + r; return r; };
 /* Query ringkas: hanya kolom yang dipakai + hanya User Samarinda, diproses di server Google */
 function slimQuery(idx, region) {
@@ -281,7 +283,7 @@ function refreshAMT(url) {
     let map = null;
     if (tq) { try { map = buildAMTMap(parseCSV(await fetchCSV(url, tq)), region); map.__idx = old.map.__idx; map.__regions = old.map.__regions; } catch (e) { map = null; } }
     if (!map) map = buildAMTMap(parseCSV(await fetchCSV(url)), region); /* pertama kali / cadangan: unduh penuh (sekaligus mengenali daftar wilayah) */
-    const rec = { url, t: Date.now(), region, map };
+    const rec = { ver: VERSION, url, t: Date.now(), region, map };
     try { sessionStorage.setItem(AMT_CACHE, JSON.stringify(rec)); } catch (e) {}
     return rec;
   })().finally(() => { amtInflight = null; });
@@ -380,6 +382,7 @@ const KEY = 'laporanMT:prefs:v1';
 /* localStorage dipakai bersama elnusagps: kalau penuh, elnusagps sendiri bisa gagal terbuka.
    Simpan hanya pengaturan kecil di sana; cache AMT & alamat di sessionStorage. Bersihkan sisa versi lama. */
 try { Object.keys(localStorage).filter((k) => k.startsWith('laporanMT:') && k !== KEY).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+try { Object.keys(sessionStorage).filter((k) => k.startsWith('laporanMT:amt:')).forEach((k) => sessionStorage.removeItem(k)); } catch (e) {}
 const prefs = (() => {
   let p = {};
   try { p = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { p = {}; }
