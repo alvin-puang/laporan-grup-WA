@@ -5,7 +5,7 @@ if (!/(^|\.)(elnusagps|petrofingps)\.com$/i.test(location.hostname)) {
   alert('Laporan MT hanya berjalan di elnusagps.com / petrofingps.com.');
   return;
 }
-const VERSION = 'v1.12';
+const VERSION = 'v1.13';
 const plateKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); /* B 9084 SFW = B9084SFW = B-9084-SFW */
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const isVisible = (el) => {
@@ -83,15 +83,30 @@ function readLatest(panel) {
 
 /* ===== Live Streaming (CCTV): modal "Live Streaming" + notifikasi "device offline" ===== */
 function findLive() {
-  const t = byText(/^Live Streaming$/i);
-  if (!t) return null;
-  let el = t;
-  while (el && el !== document.body) {
-    const r = el.getBoundingClientRect();
-    if (/CALL CABIN|Cam\s*1/i.test(el.textContent || '') && r.width > 250 && r.height > 200) return el;
-    el = el.parentElement;
+  /* coba semua teks "Live Streaming" / "Call Cabin" / "- Cam 1" yang terlihat (menu samping juga bisa bertuliskan Live Streaming) */
+  if (!document.body) return null;
+  const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const seeds = []; let n;
+  while ((n = tw.nextNode())) {
+    const v = clean(n.nodeValue);
+    if (!v || v.length > 80 || !/^live\s*streaming$|call\s*cabin|-\s*cam\s*\d/i.test(v)) continue;
+    const el = n.parentElement;
+    if (el && (!box || !box.contains(el)) && isVisible(el)) seeds.push(el);
   }
-  return null;
+  let best = null;
+  for (const s of seeds) {
+    let el = s;
+    while (el && el !== document.body) {
+      const t = el.textContent || '';
+      const r = el.getBoundingClientRect();
+      if (/cam\s*\d/i.test(t) && /call\s*cabin|live\s*streaming/i.test(t) && r.width > 250 && r.height > 200 && r.width < innerWidth * 0.98) {
+        if (!best || r.width * r.height < best.r.width * best.r.height) best = { el, r };
+        break;
+      }
+      el = el.parentElement;
+    }
+  }
+  return best ? best.el : null;
 }
 function livePlate(live) {
   const m = /CALL CABIN\s*([A-Z]{1,2}\s?\d{1,4}\s?[A-Z]{1,3})\b/i.exec(clean(live && live.textContent));
@@ -665,11 +680,13 @@ async function run(auto) {
     ssBtn.disabled = true; ssBtn.textContent = 'Mengambil screenshot…';
     try {
       let rect = null;
-      if (d.jenis === 'cctv') { rect = liveRect(); if (!rect) throw new Error('jendela Live Streaming belum terbuka. Buka Live di elnusagps dulu.'); }
+      let full = false;
+      if (d.jenis === 'cctv') { rect = liveRect(); if (!rect) { full = true; rect = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }; } }
       shotBlob = await grabScreenshot(findPanel() || panel, box, rect);
       if (sp.src) URL.revokeObjectURL(sp.src);
       sp.src = URL.createObjectURL(shotBlob); sp.style.display = 'block'; siBtn.style.display = 'block';
       const ok = await copyImage(shotBlob);
+      if (full) q('[data-s]').textContent = 'Jendela Live Streaming tidak terdeteksi, jadi seluruh layar yang difoto. ' + (ok ? 'Gambar sudah tersalin.' : 'Klik "Salin gambar".'); else
       q('[data-s]').textContent = ok ? 'Screenshot tersalin. Paste di WhatsApp, lalu klik "Salin ke clipboard" untuk teksnya.' : 'Screenshot siap. Klik "Salin gambar" untuk menyalin.';
     } catch (e) {
       q('[data-s]').textContent = 'Screenshot gagal: ' + (e && e.name === 'NotAllowedError' ? 'izin berbagi tab ditolak.' : (e && e.message));
