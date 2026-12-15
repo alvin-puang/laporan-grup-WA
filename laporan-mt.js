@@ -5,7 +5,7 @@ if (!/(^|\.)(elnusagps|petrofingps)\.com$/i.test(location.hostname)) {
   alert('Laporan MT hanya berjalan di elnusagps.com / petrofingps.com.');
   return;
 }
-const VERSION = 'v1.13';
+const VERSION = 'v1.14';
 const plateKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); /* B 9084 SFW = B9084SFW = B-9084-SFW */
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const isVisible = (el) => {
@@ -586,7 +586,7 @@ async function run(auto) {
     });
   })();
   q('[data-k]').value = d.kondisi;
-  const ssLabel = () => (d.jenis === 'cctv' ? '📷 Screenshot Live Streaming' : '📷 Screenshot peta + detail');
+  const ssLabel = () => (d.jenis === 'cctv' ? '📷 Screenshot Live Streaming' : d.jenis === 'gps' ? '📷 Screenshot panel detail' : '📷 Screenshot peta + detail');
   Object.keys(JENIS).forEach((k) => { const o = document.createElement('option'); o.value = k; o.textContent = JENIS[k]; q('[data-jn]').appendChild(o); });
   q('[data-jn]').value = d.jenis;
   const applyJenis = () => {
@@ -596,7 +596,7 @@ async function run(auto) {
     q('[data-a]').style.display = kor ? '' : 'none';
     q('[data-ss]').textContent = ssLabel();
   };
-  q('[data-jn]').onchange = () => { d.jenis = prefs.jenis = q('[data-jn]').value; savePrefs(); applyJenis(); render(); if (d.jenis !== 'korlap') q('[data-s]').textContent = d.jenis === 'cctv' ? 'Buka Live di elnusagps, lalu klik Screenshot Live Streaming.' : 'Klik Screenshot peta + detail, lalu salin teksnya.'; };
+  q('[data-jn]').onchange = () => { d.jenis = prefs.jenis = q('[data-jn]').value; savePrefs(); applyJenis(); render(); if (d.jenis !== 'korlap') q('[data-s]').textContent = d.jenis === 'cctv' ? 'Buka Live di elnusagps, lalu klik Screenshot Live Streaming.' : 'Klik Screenshot panel detail, lalu salin teksnya.'; };
   fillJustOptions(q('[data-j]'));
   if (!JUST_LABEL[prefs.just]) prefs.just = 'istirahat';
   q('[data-j]').value = prefs.just || 'istirahat';
@@ -682,6 +682,7 @@ async function run(auto) {
       let rect = null;
       let full = false;
       if (d.jenis === 'cctv') { rect = liveRect(); if (!rect) { full = true; rect = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }; } }
+      if (d.jenis === 'gps') { const pn = findPanel() || panel; if (!pn || !pn.isConnected) throw new Error('panel detail kendaraan belum terbuka. Klik nopol dulu.'); const b = pn.getBoundingClientRect(), pad = 6; rect = { left: Math.max(0, b.left - pad), top: Math.max(0, b.top - pad), right: Math.min(innerWidth, b.right + pad), bottom: Math.min(innerHeight, b.bottom + pad) }; }
       shotBlob = await grabScreenshot(findPanel() || panel, box, rect);
       if (sp.src) URL.revokeObjectURL(sp.src);
       sp.src = URL.createObjectURL(shotBlob); sp.style.display = 'block'; siBtn.style.display = 'block';
