@@ -458,7 +458,7 @@ const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs))
 const JENIS = { korlap: 'Korlap · MT berhenti', cctv: 'IKS · CCTV offline', gps: 'IKS · GPS delay' };
 function buildText(d) {
   if (d.jenis === 'cctv') return `Tolong dibantu tim, nopol ${d.plate || '-'} terkendala CCTV offline.\nTerima kasih`;
-  if (d.jenis === 'gps') return `Tolong dibantu tim, nopol ${d.plate || '-'} terkendala GPS delay${d.latest ? ` (update terakhir ${d.latest})` : ''}.\nTerima kasih`;
+  if (d.jenis === 'gps') return `Tolong dibantu tim, nopol ${d.plate || '-'} terkendala GPS delay.\nTerima kasih`;
   const lines = [
     `Selamat ${greeting(d.salam)}, ${isBelum() ? 'mohon konfirmasinya' : 'mohon dibantu pantau bersama'} untuk MT dengan detail berikut:`,
     '',
