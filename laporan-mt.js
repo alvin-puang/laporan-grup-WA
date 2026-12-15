@@ -5,7 +5,7 @@ if (!/(^|\.)(elnusagps|petrofingps)\.com$/i.test(location.hostname)) {
   alert('Laporan MT hanya berjalan di elnusagps.com / petrofingps.com.');
   return;
 }
-const VERSION = 'v1.11';
+const VERSION = 'v1.12';
 const plateKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); /* B 9084 SFW = B9084SFW = B-9084-SFW */
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const isVisible = (el) => {
@@ -72,6 +72,57 @@ function readPlate(panel) {
   return el ? clean(el.textContent).toUpperCase() : '';
 }
 
+function readLatest(panel) {
+  const lab = byText(/^Latest Update\s*:?$/i, panel);
+  const row = lab && lab.parentElement;
+  const v = clean((row ? row.innerText || row.textContent : '').replace(/^\s*Latest Update\s*:?/i, ''));
+  if (v && v.length < 60) return v;
+  const m = /Latest Update\s*:?\s*(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}[ ,]+\d{2}:\d{2}(?::\d{2})?)/i.exec(clean(panel.textContent));
+  return m ? m[1] : '';
+}
+
+/* ===== Live Streaming (CCTV): modal "Live Streaming" + notifikasi "device offline" ===== */
+function findLive() {
+  const t = byText(/^Live Streaming$/i);
+  if (!t) return null;
+  let el = t;
+  while (el && el !== document.body) {
+    const r = el.getBoundingClientRect();
+    if (/CALL CABIN|Cam\s*1/i.test(el.textContent || '') && r.width > 250 && r.height > 200) return el;
+    el = el.parentElement;
+  }
+  return null;
+}
+function livePlate(live) {
+  const m = /CALL CABIN\s*([A-Z]{1,2}\s?\d{1,4}\s?[A-Z]{1,3})\b/i.exec(clean(live && live.textContent));
+  if (m) return clean(m[1]).toUpperCase();
+  const c = /([A-Z]{1,2}\s?\d{1,4}\s?[A-Z]{1,3})\s*-\s*Cam\s*\d/i.exec(clean(live && live.textContent));
+  return c ? clean(c[1]).toUpperCase() : '';
+}
+function offlineToasts() {
+  const out = [];
+  if (!document.body) return out;
+  const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = tw.nextNode()) && out.length < 40) {
+    if (!/device offline/i.test(n.nodeValue || '')) continue;
+    const el = n.parentElement;
+    if (!el || (box && box.contains(el)) || !isVisible(el)) continue;
+    const card = el.parentElement && el.parentElement.getBoundingClientRect().width < 500 ? el.parentElement : el;
+    out.push(card);
+  }
+  return out;
+}
+/* area screenshot CCTV: modal Live Streaming + notifikasi device offline di sampingnya */
+function liveRect() {
+  const live = findLive();
+  if (!live) return null;
+  const r = live.getBoundingClientRect();
+  const u = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  offlineToasts().forEach((e) => { const b = e.getBoundingClientRect(); u.left = Math.min(u.left, b.left); u.top = Math.min(u.top, b.top); u.right = Math.max(u.right, b.right); u.bottom = Math.max(u.bottom, b.bottom); });
+  const pad = 6;
+  return { left: Math.max(0, u.left - pad), top: Math.max(0, u.top - pad), right: Math.min(innerWidth, u.right + pad), bottom: Math.min(innerHeight, u.bottom + pad) };
+}
 
 /* Alamat: cache per titik (dibulatkan ~10 m), klik Show Address sedini mungkin, selesai begitu teks muncul */
 const ADDR_KEY = 'laporanMT:addr:v1';
@@ -311,7 +362,7 @@ function captureRect(panel) {
   return r;
 }
 let SS_STREAM = null; /* dipakai ulang selama tab dibagikan, supaya izin cukup sekali */
-async function grabScreenshot(panel, hideEl) {
+async function grabScreenshot(panel, hideEl, rect) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) throw new Error('Browser ini tidak mendukung screenshot otomatis (pakai Chrome/Edge terbaru).');
   if (!SS_STREAM || !SS_STREAM.getVideoTracks().some((t) => t.readyState === 'live')) {
     SS_STREAM = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'browser', frameRate: 5 }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
@@ -330,7 +381,7 @@ async function grabScreenshot(panel, hideEl) {
   hideEl.style.visibility = prevVis;
   video.srcObject = null;
   const sx = vw / innerWidth, sy = vh / innerHeight;
-  const r = captureRect(panel);
+  const r = rect || captureRect(panel);
   const c = document.createElement('canvas');
   c.width = Math.round((r.right - r.left) * sx); c.height = Math.round((r.bottom - r.top) * sy);
   c.getContext('2d').drawImage(full, r.left * sx, r.top * sy, c.width, c.height, 0, 0, c.width, c.height);
@@ -371,6 +422,7 @@ function showAMTSource(el, from, cached) {
     ? `⚠ Nama AMT dari gateout ${from}, bukan hari ini. Pastikan AMT-nya masih sama sebelum dikirim.`
     : `Nama AMT dari gateout ${from || 'terbaru'}${cached ? ' (tersimpan)' : ''}.`;
   el.style.cssText = old ? 'margin-top:4px;font-size:12px;color:#7a5b00;background:#fff3b0;border:1px solid #f0d264;border-radius:6px;padding:4px 6px' : 'margin-top:4px;color:#666;font-size:12px';
+  if (prefs.jenis && prefs.jenis !== 'korlap') el.style.display = 'none';
 }
 function greeting(pick) {
   if (pick && pick !== 'otomatis') return pick;
@@ -396,13 +448,17 @@ const prefs = (() => {
   if (!['otomatis', 'pagi', 'siang', 'malam'].includes(p.salam)) delete p.salam;
   delete p.customJust; /* fitur tambah keterangan sudah dihapus */
   if (typeof p.just !== 'string') delete p.just;
+  if (!['korlap', 'cctv', 'gps'].includes(p.jenis)) p.jenis = 'korlap';
   if (typeof p.sheetUrl !== 'string') delete p.sheetUrl;
   if (typeof p.region !== 'string' || !p.region.trim()) delete p.region;
   return p;
 })();
 const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (e) {} };
 
+const JENIS = { korlap: 'Korlap · MT berhenti', cctv: 'IKS · CCTV offline', gps: 'IKS · GPS delay' };
 function buildText(d) {
+  if (d.jenis === 'cctv') return `Tolong dibantu tim, nopol ${d.plate || '-'} terkendala CCTV offline.\nTerima kasih`;
+  if (d.jenis === 'gps') return `Tolong dibantu tim, nopol ${d.plate || '-'} terkendala GPS delay.\nTerima kasih`;
   const lines = [
     `Selamat ${greeting(d.salam)}, ${isBelum() ? 'mohon konfirmasinya' : 'mohon dibantu pantau bersama'} untuk MT dengan detail berikut:`,
     '',
@@ -432,7 +488,8 @@ let box = null;
 async function run(auto) {
   try { prefetchAMT(); } catch (e) {}
   const panel = findPanel();
-  if (!panel) {
+  const live = findLive();
+  if (!panel && !live) {
     if (auto) return;
     /* belum ada kendaraan dipilih: tampilkan kotak kecil dan tunggu nopol diklik */
     if (box) box.remove();
@@ -445,8 +502,10 @@ async function run(auto) {
     return;
   }
   const d = {
-    plate: readPlate(panel),
-    latlng: readLatLng(panel),
+    plate: (live && livePlate(live)) || (panel ? readPlate(panel) : ''),
+    latlng: panel ? readLatLng(panel) : '',
+    latest: panel ? readLatest(panel) : '',
+    jenis: prefs.jenis,
     amt1: '',
     amt2: '',
     bucket: null,
@@ -454,7 +513,7 @@ async function run(auto) {
     kondisi: '',
     reason: justText(prefs.just || 'istirahat')
   };
-  const addrP = readAddress(panel, d.latlng).catch(() => ''); /* mulai sekarang, paralel */
+  const addrP = panel ? readAddress(panel, d.latlng).catch(() => '') : Promise.resolve(''); /* mulai sekarang, paralel */
   const applyAMT = (rec) => {
     const hit = rec && rec.map && rec.map[plateKey(d.plate)];
     if (hit) { d.amt1 = hit[0] || d.amt1; d.amt2 = hit[1] || d.amt2; d.amtFrom = clean((hit[2] || '') + ' ' + (hit[3] || '')); }
@@ -469,15 +528,18 @@ async function run(auto) {
   box.style.cssText = 'position:fixed;top:80px;right:20px;z-index:2147483647;width:380px;background:#fff;color:#222;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.25);font:13px/1.4 system-ui,sans-serif;padding:12px';
   box.innerHTML = `
     <div data-h title="Geser untuk memindahkan" style="display:flex;justify-content:space-between;align-items:center;margin:-12px -12px 8px;padding:10px 12px;background:#f2f4f7;border-radius:10px 10px 0 0;cursor:move;user-select:none"><b data-t>⠿ Laporan MT Berhenti <span style="font-weight:400;color:#888;font-size:11px">${VERSION}</span></b><span style="display:flex;gap:2px"><button data-m title="Minimize / buka" style="border:0;background:none;font-size:18px;cursor:pointer;width:26px">–</button><button data-x title="Tutup" style="border:0;background:none;font-size:18px;cursor:pointer;width:26px">×</button></span></div>
+    <div style="margin:0 0 8px;display:flex;align-items:center;gap:6px">Jenis laporan <select data-jn style="flex:1;min-width:0;font-weight:600"></select></div>
+    <div data-korlap>
     <label style="margin-right:12px">Salam <select data-g style="margin-left:6px"><option value="otomatis">Otomatis</option><option value="pagi">Pagi</option><option value="siang">Siang</option><option value="malam">Malam</option></select></label><label>Kondisi <select data-k style="margin-left:6px"><option value="">— pilih —</option><option>MUATAN</option><option>KOSONG</option><option>BONGKAR</option><option>DI BENGKEL</option><option>DI DEPOT</option></select></label>
     <div style="margin:8px 0 4px;display:flex;align-items:center;gap:6px">Keterangan <select data-j style="flex:1;min-width:0"></select></div>
     <textarea data-r rows="3" style="width:100%;box-sizing:border-box"></textarea>
+    </div>
     <div style="margin:8px 0 4px">Pratinjau (bisa diedit)</div>
     <textarea data-p rows="14" style="width:100%;box-sizing:border-box;font-family:inherit"></textarea>
     <div style="display:flex;gap:8px;margin-top:8px"><button data-c style="flex:1;padding:8px;background:#25D366;color:#fff;border:0;border-radius:6px;cursor:pointer;font-weight:600">Salin ke clipboard</button><button data-a title="Atur link spreadsheet nama AMT" style="padding:8px;border:1px solid #ccc;background:#fff;border-radius:6px;cursor:pointer">Sumber AMT</button></div>
     <div data-s style="margin-top:6px;color:#666;font-size:12px"></div>
     <div data-am style="margin-top:4px;color:#666;font-size:12px"></div>
-    <div style="display:flex;gap:8px;margin-top:8px"><button data-ss style="flex:1;padding:8px;background:#1f6feb;color:#fff;border:0;border-radius:6px;cursor:pointer;font-weight:600">📷 Screenshot peta + detail</button><button data-si style="display:none;padding:8px;border:1px solid #1f6feb;color:#1f6feb;background:#fff;border-radius:6px;cursor:pointer">Salin gambar</button></div>
+    <div style="display:flex;gap:8px;margin-top:8px"><button data-ss style="flex:1;padding:8px;background:#1f6feb;color:#fff;border:0;border-radius:6px;cursor:pointer;font-weight:600"></button><button data-si style="display:none;padding:8px;border:1px solid #1f6feb;color:#1f6feb;background:#fff;border-radius:6px;cursor:pointer">Salin gambar</button></div>
     <img data-sp style="display:none;width:100%;margin-top:6px;border:1px solid #ddd;border-radius:6px">
     <div data-as style="display:none;margin-top:8px;border-top:1px solid #eee;padding-top:8px">
       <div style="margin-bottom:4px">Link Google Spreadsheet (akses "Anyone with the link")</div>
@@ -509,6 +571,17 @@ async function run(auto) {
     });
   })();
   q('[data-k]').value = d.kondisi;
+  const ssLabel = () => (d.jenis === 'cctv' ? '📷 Screenshot Live Streaming' : '📷 Screenshot peta + detail');
+  Object.keys(JENIS).forEach((k) => { const o = document.createElement('option'); o.value = k; o.textContent = JENIS[k]; q('[data-jn]').appendChild(o); });
+  q('[data-jn]').value = d.jenis;
+  const applyJenis = () => {
+    const kor = d.jenis === 'korlap';
+    q('[data-korlap]').style.display = kor ? '' : 'none';
+    q('[data-am]').style.display = kor ? '' : 'none';
+    q('[data-a]').style.display = kor ? '' : 'none';
+    q('[data-ss]').textContent = ssLabel();
+  };
+  q('[data-jn]').onchange = () => { d.jenis = prefs.jenis = q('[data-jn]').value; savePrefs(); applyJenis(); render(); if (d.jenis !== 'korlap') q('[data-s]').textContent = d.jenis === 'cctv' ? 'Buka Live di elnusagps, lalu klik Screenshot Live Streaming.' : 'Klik Screenshot peta + detail, lalu salin teksnya.'; };
   fillJustOptions(q('[data-j]'));
   if (!JUST_LABEL[prefs.just]) prefs.just = 'istirahat';
   q('[data-j]').value = prefs.just || 'istirahat';
@@ -582,6 +655,7 @@ async function run(auto) {
   });
   q('[data-m]').onclick = () => setMin(!prefs.min);
   q('[data-h]').addEventListener('dblclick', () => setMin(!prefs.min));
+  applyJenis();
   if (prefs.min) setMin(true);
   q('[data-x]').onclick = () => { box.remove(); box = null; stopWatch(); };
   WATCH.plate = plateKey(d.plate); WATCH.panel = panel; startWatch();
@@ -590,7 +664,9 @@ async function run(auto) {
   ssBtn.onclick = async () => {
     ssBtn.disabled = true; ssBtn.textContent = 'Mengambil screenshot…';
     try {
-      shotBlob = await grabScreenshot(findPanel() || panel, box);
+      let rect = null;
+      if (d.jenis === 'cctv') { rect = liveRect(); if (!rect) throw new Error('jendela Live Streaming belum terbuka. Buka Live di elnusagps dulu.'); }
+      shotBlob = await grabScreenshot(findPanel() || panel, box, rect);
       if (sp.src) URL.revokeObjectURL(sp.src);
       sp.src = URL.createObjectURL(shotBlob); sp.style.display = 'block'; siBtn.style.display = 'block';
       const ok = await copyImage(shotBlob);
@@ -598,7 +674,7 @@ async function run(auto) {
     } catch (e) {
       q('[data-s]').textContent = 'Screenshot gagal: ' + (e && e.name === 'NotAllowedError' ? 'izin berbagi tab ditolak.' : (e && e.message));
     }
-    ssBtn.disabled = false; ssBtn.textContent = '📷 Screenshot peta + detail';
+    ssBtn.disabled = false; ssBtn.textContent = ssLabel();
   };
   siBtn.onclick = async () => {
     if (!shotBlob) return;
@@ -646,6 +722,7 @@ async function run(auto) {
   if (!d.address) miss.push('alamat');
   render();
   const bInfo = d.bucket ? `Bucket: ${d.bucket === 'NONE' ? 'tanpa warna' : d.bucket} → ${d.kondisi}. ` : '';
+  if (d.jenis !== 'korlap') { q('[data-s]').textContent = d.plate ? `Nopol ${d.plate} terbaca. Ambil screenshot, lalu salin teksnya.` : 'Nopol tidak terbaca, isi manual di pratinjau.'; return; }
   q('[data-s]').textContent = bInfo + (miss.length ? `Tidak terbaca: ${miss.join(', ')}. Cek pratinjau sebelum disalin.` : 'Data lengkap. Cek lalu klik Salin.');
 }
 /* ===== Kotak tetap terbuka: otomatis ganti data saat nopol lain diklik ===== */
